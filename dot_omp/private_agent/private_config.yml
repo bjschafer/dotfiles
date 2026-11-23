@@ -13,7 +13,7 @@ retry:
   fallbackOn: usage-limit
   fallbackChains:
     default:
-      - openai-codex/gpt-6.1-sol:high
+      - openai-codex/gpt-6.2-sol
       - workers-ai/@cf/zai-org/glm-5.3
     plan:
       - anthropic/claude-opus-5-5:high
@@ -82,7 +82,7 @@ title:
 memory:
   backend: mnemopi
 mnemopi:
-  recallRelevance: on
+  recallRelevance: "on"
 autolearn:
   enabled: true
 edit:
