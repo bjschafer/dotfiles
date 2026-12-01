@@ -35,6 +35,8 @@ DEFAULT_API_URL = "https://memory-api.cmdcentral.xyz"
 DEFAULT_MNEMOPI_DIR = Path.home() / ".omp/agent/memories/mnemopi"
 TRANSCRIPT_SOURCE = "coding-agent-transcript"
 TERMINAL_STATES = {"completed", "failed", "cancelled"}
+MAX_ATTEMPTS = 4
+RATE_LIMIT_PAUSE = 90
 
 
 class Api:
@@ -202,7 +204,12 @@ def main():
     p.add_argument("--bank", default=os.environ.get("HINDSIGHT_BANK_ID") or "omp")
     p.add_argument("--dry-run", action="store_true", help="list what would be sent, send nothing")
     p.add_argument("--force", action="store_true", help="overwrite documents already on the server")
-    p.add_argument("--no-wait", action="store_true", help="don't wait for extraction to finish")
+    p.add_argument(
+        "--parallel",
+        type=int,
+        default=2,
+        help="documents extracting at once; Workers AI limits requests per minute (default 2)",
+    )
     args = p.parse_args()
 
     if not args.mnemopi_dir.is_dir():
@@ -215,46 +222,71 @@ def main():
     token = os.environ.get("HINDSIGHT_API_TOKEN")
     if not token and not args.dry_run:
         sys.exit("HINDSIGHT_API_TOKEN is not set (it comes from kv/dotfiles/shell-env via chezmoi)")
-    api = Api(args.api_url, token or "", args.bank) if token else None
-    if api and not args.dry_run:
-        api.ensure_bank()
+    api = Api(args.api_url, token, args.bank) if token else None
+    # HINDSIGHT_BANK_ID quietly redirects everything, as it does for omp.
+    print(f"target: bank {args.bank!r} at {args.api_url}\n")
 
-    pending = {}
+    todo = []
     skipped = 0
     for doc_id, project, item in items:
         scope = f"project:{project}" if project else "global"
-        size = len(item["content"])
         if api and not args.force and api.document_exists(doc_id):
             print(f"skip   {scope:28} {doc_id}  (already on server)")
             skipped += 1
             continue
         if args.dry_run:
-            print(f"would  {scope:28} {doc_id}  {size} chars")
-            continue
-        pending[api.retain(item)] = (doc_id, scope)
-        print(f"queued {scope:28} {doc_id}  {size} chars")
-
-    print(f"\n{len(items)} documents: {len(pending)} queued, {skipped} skipped")
-    if args.dry_run or args.no_wait or not pending:
+            print(f"would  {scope:28} {doc_id}  {len(item['content'])} chars")
+        todo.append((doc_id, scope, item))
+    print(f"\n{len(items)} documents: {len(todo)} to send, {skipped} already on the server")
+    if args.dry_run or not todo:
         return
+    api.ensure_bank()
 
-    print("waiting for fact extraction...")
+    queue = list(todo)
+    pending = {}  # operation id -> (doc_id, scope, item)
+    retry_at = []  # (monotonic time, (doc_id, scope, item))
+    attempts = defaultdict(int)
+    done = 0
     failed = []
-    deadline = time.monotonic() + 30 * 60
-    while pending and time.monotonic() < deadline:
+    deadline = time.monotonic() + 60 * 60
+    while (queue or pending or retry_at) and time.monotonic() < deadline:
+        now = time.monotonic()
+        queue += [entry for when, entry in retry_at if when <= now]
+        retry_at = [(when, entry) for when, entry in retry_at if when > now]
+        while queue and len(pending) < args.parallel:
+            entry = queue.pop(0)
+            doc_id, scope, item = entry
+            attempts[doc_id] += 1
+            pending[api.retain(item)] = entry
+            note = f" (attempt {attempts[doc_id]})" if attempts[doc_id] > 1 else ""
+            print(f"sent   {scope:28} {doc_id}  {len(item['content'])} chars{note}")
         time.sleep(5)
         for op_id in list(pending):
             op = api.operation(op_id)
-            if op.get("status") in TERMINAL_STATES:
-                doc_id, scope = pending.pop(op_id)
-                if op["status"] != "completed":
-                    failed.append((doc_id, op["status"], op.get("error_message")))
-        print(f"  {len(pending)} still processing")
+            status = op.get("status")
+            if status not in TERMINAL_STATES:
+                continue
+            entry = pending.pop(op_id)
+            doc_id = entry[0]
+            if status == "completed":
+                done += 1
+                continue
+            err = op.get("error_message") or ""
+            # The server has already retried by now; a 429 means the
+            # per-minute window was still full, so wait it out and resend.
+            if "429" in err and attempts[doc_id] < MAX_ATTEMPTS:
+                print(f"429    {doc_id}; resending in {RATE_LIMIT_PAUSE}s")
+                retry_at.append((time.monotonic() + RATE_LIMIT_PAUSE, entry))
+            else:
+                failed.append((doc_id, status, err))
+
+    print(f"\n{done} imported, {len(failed)} failed")
     for doc_id, status, err in failed:
         print(f"FAILED {doc_id}: {status}: {err}")
-    if pending:
-        print(f"gave up waiting on {len(pending)}; they keep processing server-side")
-    sys.exit(1 if failed else 0)
+    unfinished = len(queue) + len(pending) + len(retry_at)
+    if unfinished:
+        print(f"gave up after an hour with {unfinished} unfinished; rerun to pick them up")
+    sys.exit(1 if failed or unfinished else 0)
 
 
 if __name__ == "__main__":
