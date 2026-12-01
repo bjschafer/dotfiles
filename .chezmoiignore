@@ -11,6 +11,7 @@ AGENTS.md
 # work machines run their own, separately managed omp
 .omp
 .omp/**
+.local/bin/omp-mnemopi-to-hindsight
 {{ end }}
 
 {{ if not .secrets }}

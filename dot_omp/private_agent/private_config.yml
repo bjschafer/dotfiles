@@ -80,9 +80,12 @@ compaction:
 title:
   generator: tiny
 memory:
-  backend: mnemopi
-mnemopi:
-  recallRelevance: "on"
+  backend: hindsight
+hindsight:
+  # Shared across machines; k8s-generators apps/hindsight. The bearer key is
+  # HINDSIGHT_API_TOKEN, exported from kv/dotfiles/shell-env by 11-secrets.zsh.
+  apiUrl: https://memory-api.cmdcentral.xyz
+  globalScope: true
 autolearn:
   enabled: true
 edit:

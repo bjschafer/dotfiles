@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Copy omp's local Mnemopi memories into the shared Hindsight server.
+
+Writes in the same shape omp's own Hindsight backend uses, so imported and
+native memories sit side by side and recall treats them alike:
+
+- bank `omp` (or $HINDSIGHT_BANK_ID), tag `project:<repo root basename>`;
+  memories from Mnemopi's shared bank go in untagged, i.e. global
+- one document per session for transcripts, document_id = the omp session id,
+  context `omp`; a session omp later resumes under Hindsight replaces it
+- one document per `learn`/`retain` fact, document_id `mnemopi-<row id>`
+
+Safe to rerun: documents that already exist on the server are skipped (pass
+--force to overwrite them). Read-only on the Mnemopi databases.
+
+Needs HINDSIGHT_API_TOKEN in the environment (exported from OpenBao
+kv/dotfiles/shell-env by chezmoi). Python 3.9+, stdlib only.
+"""
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+DEFAULT_API_URL = "https://memory-api.cmdcentral.xyz"
+DEFAULT_MNEMOPI_DIR = Path.home() / ".omp/agent/memories/mnemopi"
+TRANSCRIPT_SOURCE = "coding-agent-transcript"
+TERMINAL_STATES = {"completed", "failed", "cancelled"}
+
+
+class Api:
+    def __init__(self, base_url, token, bank):
+        self.base = base_url.rstrip("/")
+        self.bank = urllib.parse.quote(bank, safe="")
+        self.headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            # Cloudflare in front of some setups rejects urllib's default UA.
+            "User-Agent": "omp-mnemopi-to-hindsight/1",
+        }
+
+    def _call(self, method, path, body=None, allow404=False):
+        req = urllib.request.Request(
+            f"{self.base}/v1/default/banks/{self.bank}{path}",
+            data=None if body is None else json.dumps(body).encode(),
+            headers=self.headers,
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as e:
+            if allow404 and e.code == 404:
+                return None
+            detail = e.read().decode(errors="replace")[:300]
+            raise SystemExit(f"{method} {path}: HTTP {e.code}: {detail}") from None
+
+    def ensure_bank(self):
+        self._call("PUT", "", {})
+
+    def document_exists(self, doc_id):
+        quoted = urllib.parse.quote(doc_id, safe="")
+        return self._call("GET", f"/documents/{quoted}", allow404=True) is not None
+
+    def retain(self, item):
+        resp = self._call("POST", "/memories", {"items": [item], "async": True})
+        return resp.get("operation_id") or (resp.get("operation_ids") or [None])[0]
+
+    def operation(self, op_id):
+        return self._call("GET", f"/operations/{urllib.parse.quote(op_id, safe='')}")
+
+
+def project_name(cwd, bank_dir):
+    """omp's rule: lowercased basename of the repo's primary checkout root."""
+    if cwd and os.path.isdir(cwd):
+        try:
+            common = subprocess.run(
+                ["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            root = os.path.dirname(common) if os.path.basename(common) == ".git" else common
+            return os.path.basename(root).lower() or "unknown"
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            pass
+    if cwd:
+        return os.path.basename(cwd.rstrip("/")).lower() or "unknown"
+    # No cwd recorded: Mnemopi names project banks `<basename>-<hash>`.
+    return re.sub(r"-[a-z0-9]+$", "", bank_dir).lower() or "unknown"
+
+
+def is_shared_bank(db_path, root):
+    rel = db_path.relative_to(root).parts
+    return rel == ("mnemopi.db",) or rel[:2] == ("banks", "default")
+
+
+def load_rows(db_path):
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    live = "superseded_by IS NULL AND (valid_until IS NULL OR valid_until > datetime('now'))"
+    working = [dict(r) for r in conn.execute(f"SELECT * FROM working_memory WHERE {live}")]
+    episodic = [dict(r) for r in conn.execute(f"SELECT * FROM episodic_memory WHERE {live}")]
+    conn.close()
+    return working, episodic
+
+
+def build_items(root):
+    """Return (doc_id, project_or_None, item) for every memory worth importing."""
+    out = []
+    for db_path in sorted(root.glob("**/mnemopi.db")):
+        bank_dir = db_path.parent.name
+        shared = is_shared_bank(db_path, root)
+        working, episodic = load_rows(db_path)
+        working_ids = {r["id"] for r in working}
+
+        sessions = defaultdict(list)
+        singles = []
+        for row in working:
+            meta = json.loads(row["metadata_json"] or "{}")
+            row["meta"] = meta
+            if row["source"] == TRANSCRIPT_SOURCE and meta.get("session_id"):
+                sessions[meta["session_id"]].append(row)
+            else:
+                singles.append(row)
+
+        # Sleep consolidation leaves its sources in working memory; an episodic
+        # row only carries something new once one of those sources is gone.
+        for row in episodic:
+            sources = [s for s in (row.get("summary_of") or "").split(",") if s]
+            if sources and all(s in working_ids for s in sources):
+                continue
+            row["meta"] = json.loads(row["metadata_json"] or "{}")
+            singles.append(row)
+
+        def tags_for(meta):
+            if shared or meta.get("scope") == "global":
+                return None, []
+            project = project_name(meta.get("cwd"), bank_dir)
+            return project, [f"project:{project}"]
+
+        for session_id, rows in sessions.items():
+            rows.sort(key=lambda r: r["timestamp"] or "")
+            content = "\n\n".join(r["content"] for r in rows if r["content"].strip())
+            if not content:
+                continue
+            project, tags = tags_for(rows[0]["meta"])
+            out.append(
+                (
+                    session_id,
+                    project,
+                    {
+                        "content": content,
+                        "context": "omp",
+                        "timestamp": rows[0]["timestamp"],
+                        "metadata": {"session_id": session_id, "imported_from": "mnemopi"},
+                        "tags": tags,
+                        "document_id": session_id,
+                    },
+                )
+            )
+
+        for row in singles:
+            if not row["content"].strip():
+                continue
+            meta = row["meta"]
+            project, tags = tags_for(meta)
+            doc_id = f"mnemopi-{row['id']}"
+            metadata = {"imported_from": "mnemopi"}
+            if meta.get("session_id"):
+                metadata["session_id"] = meta["session_id"]
+            out.append(
+                (
+                    doc_id,
+                    project,
+                    {
+                        "content": row["content"],
+                        "context": meta.get("context") or "omp",
+                        "timestamp": row["timestamp"],
+                        "metadata": metadata,
+                        "tags": tags,
+                        "document_id": doc_id,
+                    },
+                )
+            )
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--mnemopi-dir", type=Path, default=DEFAULT_MNEMOPI_DIR)
+    p.add_argument("--api-url", default=os.environ.get("HINDSIGHT_API_URL") or DEFAULT_API_URL)
+    p.add_argument("--bank", default=os.environ.get("HINDSIGHT_BANK_ID") or "omp")
+    p.add_argument("--dry-run", action="store_true", help="list what would be sent, send nothing")
+    p.add_argument("--force", action="store_true", help="overwrite documents already on the server")
+    p.add_argument("--no-wait", action="store_true", help="don't wait for extraction to finish")
+    args = p.parse_args()
+
+    if not args.mnemopi_dir.is_dir():
+        sys.exit(f"no Mnemopi data at {args.mnemopi_dir}")
+    items = build_items(args.mnemopi_dir)
+    if not items:
+        print("nothing to import")
+        return
+
+    token = os.environ.get("HINDSIGHT_API_TOKEN")
+    if not token and not args.dry_run:
+        sys.exit("HINDSIGHT_API_TOKEN is not set (it comes from kv/dotfiles/shell-env via chezmoi)")
+    api = Api(args.api_url, token or "", args.bank) if token else None
+    if api and not args.dry_run:
+        api.ensure_bank()
+
+    pending = {}
+    skipped = 0
+    for doc_id, project, item in items:
+        scope = f"project:{project}" if project else "global"
+        size = len(item["content"])
+        if api and not args.force and api.document_exists(doc_id):
+            print(f"skip   {scope:28} {doc_id}  (already on server)")
+            skipped += 1
+            continue
+        if args.dry_run:
+            print(f"would  {scope:28} {doc_id}  {size} chars")
+            continue
+        pending[api.retain(item)] = (doc_id, scope)
+        print(f"queued {scope:28} {doc_id}  {size} chars")
+
+    print(f"\n{len(items)} documents: {len(pending)} queued, {skipped} skipped")
+    if args.dry_run or args.no_wait or not pending:
+        return
+
+    print("waiting for fact extraction...")
+    failed = []
+    deadline = time.monotonic() + 30 * 60
+    while pending and time.monotonic() < deadline:
+        time.sleep(5)
+        for op_id in list(pending):
+            op = api.operation(op_id)
+            if op.get("status") in TERMINAL_STATES:
+                doc_id, scope = pending.pop(op_id)
+                if op["status"] != "completed":
+                    failed.append((doc_id, op["status"], op.get("error_message")))
+        print(f"  {len(pending)} still processing")
+    for doc_id, status, err in failed:
+        print(f"FAILED {doc_id}: {status}: {err}")
+    if pending:
+        print(f"gave up waiting on {len(pending)}; they keep processing server-side")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
