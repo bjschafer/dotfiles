@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Upload ~/.omp/agent/hindsight-profile.md to Hindsight as global memory.
+
+The file becomes one untagged document (document_id `global-profile`) in the
+omp bank, so every project's recall sees it. Re-running replaces the previous
+upload, which makes the file the editable source of truth: omp can't edit or
+delete Hindsight memories, so fix a wrong fact here and re-run.
+
+Needs HINDSIGHT_API_TOKEN (exported from OpenBao kv/dotfiles/shell-env).
+HINDSIGHT_API_URL and HINDSIGHT_BANK_ID override the defaults, as in omp.
+"""
+
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+PROFILE = Path.home() / ".omp/agent/hindsight-profile.md"
+DOCUMENT_ID = "global-profile"
+
+
+def main():
+    token = os.environ.get("HINDSIGHT_API_TOKEN")
+    if not token:
+        sys.exit("HINDSIGHT_API_TOKEN is not set")
+    base = os.environ.get("HINDSIGHT_API_URL", "https://memory-api.cmdcentral.xyz").rstrip("/")
+    bank = urllib.parse.quote(os.environ.get("HINDSIGHT_BANK_ID", "omp"), safe="")
+    body = {
+        "async": True,
+        "items": [
+            {
+                "content": PROFILE.read_text(),
+                "context": "the user's curated profile: durable facts and preferences for every project",
+                "document_id": DOCUMENT_ID,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        ],
+    }
+    req = urllib.request.Request(
+        f"{base}/v1/default/banks/{bank}/memories",
+        data=json.dumps(body).encode(),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "omp-hindsight-profile/1",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        result = json.load(resp)
+    print(f"queued {DOCUMENT_ID}: operation {result.get('operation_id', '?')}")
+
+
+if __name__ == "__main__":
+    main()

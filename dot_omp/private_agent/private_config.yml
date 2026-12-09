@@ -86,6 +86,41 @@ hindsight:
   # HINDSIGHT_API_TOKEN, exported from kv/dotfiles/shell-env by 11-secrets.zsh.
   apiUrl: https://memory-api.cmdcentral.xyz
   globalScope: true
+  # Seeds default to 4096 tokens, which overflows the injected block and gets
+  # chopped mid-text. At ~1000 tokens a model renders to 4-7k chars, so 28k
+  # fits user-preferences, both project models and the homelab map whole.
+  mentalModelMaxTokens: 1000
+  mentalModelMaxRenderChars: 28000
+  # Sent as the context of every auto-retained transcript. The default, "omp",
+  # made the extractor attribute facts to omp instead of the real project.
+  retainContext: coding-agent session transcript
+  # omp writes both missions to the bank at session start, so these are the
+  # source of truth (retain_mission / reflect_mission on the server).
+  retainMission: >-
+    These are transcripts of one developer working with the omp coding agent
+    on personal software projects, dotfiles, 3D printers and a homelab. "omp"
+    is the agent harness, not the project being worked on; never attribute
+    facts to omp unless the conversation is about configuring omp itself.
+    Extract knowledge a future session needs to act correctly without
+    rereading the transcript: decisions and their rationale or rejected
+    alternatives; root causes of bugs or failures and the fix that worked;
+    gotchas, constraints and non-obvious behaviour of tools, services,
+    hardware and APIs; project conventions for building, testing,
+    formatting, linting, releasing and deploying; where things live (repos,
+    hosts, services, file paths, config keys, URLs); the user's stated
+    preferences, corrections and standing instructions; problems still
+    unresolved at the end of the conversation. Skip progress narration and
+    transient state: commit hashes, whether something is committed or pushed
+    yet, which checks passed on a given run, test counts, files read or
+    edited, and the assistant offering or proposing to do something. Write
+    each fact so it stands alone: name the repo, system, host or file it
+    concerns (as the transcript names it) instead of pronouns.
+  bankMission: >-
+    Memory for one developer's coding agent across personal projects,
+    dotfiles, 3D printers and a homelab. Answer with what a future session
+    needs to act correctly: conventions, decisions and their rationale, root
+    causes, gotchas and preferences. Prefer recent facts when they conflict,
+    and leave out progress reports and transient task state.
 autolearn:
   enabled: true
 edit:

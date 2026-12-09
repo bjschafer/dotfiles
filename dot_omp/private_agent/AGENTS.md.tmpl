@@ -1,0 +1,13 @@
+## Git
+
+Never add `Co-Authored-By` trailers to commits you make.
+
+## Memory (Hindsight)
+
+- Automatic recall runs once, on the first prompt, from that prompt's text. Before working on a host, service, repo or tool the session hasn't touched yet, call `recall` with a specific query: past root causes, gotchas and decisions are stored there.
+- Use `learn` or `retain` with `scope: "global"` for facts that hold in every project: preferences, standing instructions, machines, where things live. Keep the default project scope for facts about one repo.
+- Save decisions with their rationale, root causes, gotchas, conventions and corrections. Don't save progress: commit hashes, whether something is pushed, which checks passed.
+- `~/.omp/agent/hindsight-profile.md` is the curated global profile (source in chezmoi). To change a fact in it, edit the source and run `omp-hindsight-profile`; don't retain a second, conflicting copy.
+- Memory is tagged with the folder omp starts in (its repository root's name). Start sessions in the repo the work belongs to; `/tmp` is the scope for one-off questions.
+
+{{ template "agents-dotfiles.md" . }}

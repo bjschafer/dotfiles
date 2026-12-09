@@ -12,6 +12,7 @@ AGENTS.md
 .omp
 .omp/**
 .local/bin/omp-mnemopi-to-hindsight
+.local/bin/omp-hindsight-profile
 {{ end }}
 
 {{ if not .secrets }}
