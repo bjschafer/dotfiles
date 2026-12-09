@@ -17,5 +17,4 @@ minimum_release_age = "1h"
 
 [tools."npm:cf"]
 version = "latest"
-prerelease = true
 minimum_release_age = "1h"
