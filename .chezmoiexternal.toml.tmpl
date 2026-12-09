@@ -23,3 +23,11 @@
         "*/img/**",
         "*/tests/**"
     ]
+
+{{ if and (not .work) (or (lookPath "herdr-app") (stat "/Applications/Herdr.app")) -}}
+# Herdr.app mods and config. A working checkout, so chezmoi clones it once and
+# never pulls; run_onchange_after_61-herdr-app links it in.
+["development/personal/herdr-mods"]
+    type = "git-repo"
+    url = "git@github.com:bjschafer/herdr-mods.git"
+{{ end -}}

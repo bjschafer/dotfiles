@@ -50,6 +50,11 @@ Library/LaunchAgents/xyz.cmdcentral.bambuddy-slicer-ca.plist
 Library/Application Support/herdr-auto-title/**
 .config/herdr-auto-title/manual-names.json
 
+# Herdr.app config is linked in from the herdr-mods repo. The rest is app state,
+# and space folders hold this machine's paths.
+.config/herdr-app/**
+.config/herdr-space-folders.json
+
 # --- Claude Code: machine state, caches, secrets. Never sync. ---
 
 # Global account/runtime state (machineID, anonymousId, oauth profile,

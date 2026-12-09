@@ -1,0 +1,12 @@
+{{ $repo := joinPath .chezmoi.homeDir "development/personal/herdr-mods" -}}
+{{ if and (not .work) (or (lookPath "herdr-app") (stat "/Applications/Herdr.app")) -}}
+#!/bin/sh
+# Links herdr-mods' mods and config into Herdr.app, and re-links after each
+# commit so Herdr reloads the mods. --force copies aside any defaults Herdr
+# wrote before the links existed.
+#
+# herdr-mods: {{ output "sh" "-c" (printf "git -C %q rev-parse HEAD 2>/dev/null || echo absent" $repo) | trim }}
+set -eu
+
+exec {{ joinPath $repo "install.sh" | quote }} --force
+{{ end -}}
