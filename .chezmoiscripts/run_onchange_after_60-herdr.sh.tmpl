@@ -1,0 +1,18 @@
+{{ if and (not .work) (lookPath "herdr") -}}
+#!/bin/sh
+# Herdr writes its agent integrations and plugin checkouts itself, versioned and
+# with absolute paths, so install them instead of tracking the generated files.
+# Re-runs when herdr is upgraded.
+#
+# {{ output "herdr" "--version" | trim }}
+set -eu
+
+for agent in omp pi opencode codex; do
+    command -v "$agent" >/dev/null 2>&1 || continue
+    herdr integration status | grep -q "^$agent: current" && continue
+    herdr integration install "$agent" || echo "herdr: $agent integration failed to install" >&2
+done
+
+herdr plugin list | grep -q 'herdr\.auto-title' ||
+    herdr plugin install -y --ref stable kryptamine/herdr-auto-title
+{{ end -}}

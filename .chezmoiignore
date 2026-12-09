@@ -33,6 +33,23 @@ Library/LaunchAgents/xyz.cmdcentral.bambuddy-slicer-ca.plist
 .local/bin/bambuddy-slicer-ca
 {{ end }}
 
+# --- Herdr: only config.toml is portable. ---
+
+# Sessions, snapshots, and logs hold this machine's workspace names and paths.
+.config/herdr/session.json
+.config/herdr/session-snapshots/**
+.config/herdr/*.log
+.config/herdr/herdr.sock*
+.config/herdr/config.toml.bak-*
+.config/herdr/release-notes.json
+
+# Plugin checkouts and state are per machine; run_onchange_after_60-herdr reinstalls the plugin.
+.config/herdr/.plugins.lock
+.config/herdr/plugins.json
+.config/herdr/plugins/**
+Library/Application Support/herdr-auto-title/**
+.config/herdr-auto-title/manual-names.json
+
 # --- Claude Code: machine state, caches, secrets. Never sync. ---
 
 # Global account/runtime state (machineID, anonymousId, oauth profile,
