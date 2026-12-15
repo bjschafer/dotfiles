@@ -38,6 +38,11 @@ tmux_autostart() {
     [[ -n "$ZED_TERM" || "$TERM_PROGRAM" == zed ]] && return 0
     [[ -n "$CLAUDECODE" || -n "$CLAUDE_CODE_ENTRYPOINT" ]] && return 0
 
+    # Terminal.app only opens launchers here (.command files). It runs them
+    # by typing the path into a login shell, so exec'ing tmux would send the
+    # launcher's command into an existing session instead.
+    [[ "$TERM_PROGRAM" == Apple_Terminal ]] && return 0
+
     # Pick a session: prefer an unattached one, then the most recently used,
     # so a second terminal doesn't mirror the view you're already looking at.
     # session_last_attached is empty for a never-attached session, and sort
