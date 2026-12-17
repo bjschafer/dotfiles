@@ -2,11 +2,11 @@ modelRoles:
   default: anthropic/claude-opus-5-5:high
   slow: openai-codex/gpt-6.1-sol:xhigh
   plan: openai-codex/gpt-6.1-sol:high
-  smol: workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017:max
+  smol: workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1214:max
   tiny: "@smol"
   commit: "@smol"
-  task: workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017:max
-  vision: workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017:max
+  task: workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1214:max
+  vision: workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1214:max
   judge: cloudflare-workers-ai/@cf/cloudflare/clef
   image: openai-codex/gpt-image-2
 retry:
