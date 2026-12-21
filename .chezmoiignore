@@ -33,6 +33,12 @@ Library/LaunchAgents/xyz.cmdcentral.bambuddy-slicer-ca.plist
 .local/bin/bambuddy-slicer-ca
 {{ end }}
 
+# Saved window positions are per machine and include window titles
+.hammerspoon/layouts.json
+{{ if ne .chezmoi.os "darwin" }}
+.hammerspoon
+.hammerspoon/**
+{{ end }}
 # --- Herdr: only config.toml is portable. ---
 
 # Sessions, snapshots, and logs hold this machine's workspace names and paths.

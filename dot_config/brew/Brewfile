@@ -292,6 +292,8 @@ cask "font-sauce-code-pro-nerd-font"
 cask "freecad"
 # Free and open-source image editor
 cask "gimp"
+# Desktop automation application
+cask "hammerspoon"
 # Open-source video transcoder
 cask "handbrake-app"
 # Vector graphics editor
