@@ -4,8 +4,8 @@
 # Defines tmux_autostart; .zshrc invokes it as the last line, after
 # ~/.zshrc.local, so per-machine overrides there are honored.
 #
-# Herdr (the TUI and Herdr.app) is detected below. To disable on a machine
-# for any other reason, either:
+# Herdr (the TUI and Herdr.app) and Tern are detected below. To disable on a
+# machine for any other reason, either:
 #   echo 'ZSH_TMUX_AUTOSTART=0' >> ~/.zshrc.local
 #   touch "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/no-tmux-autostart"
 
@@ -27,6 +27,8 @@ tmux_autostart() {
     # panes; Herdr.app panes only carry herdr-core's HC_* variables.
     [[ -n "$TMUX" || -n "$STY" || -n "$ZELLIJ" || -n "$HERDR_ENV" ]] && return 0
     [[ "$HC_TERMINAL_SOCKET" == */herdr-core/* ]] && return 0
+    # Tern has its own panes and persistent sessions.
+    [[ -n "$TERN_PANE" ]] && return 0
 
     # Needs a real terminal on both ends.
     [[ -t 0 && -t 1 ]] || return 0
