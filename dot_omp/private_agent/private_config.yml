@@ -1,5 +1,5 @@
 modelRoles:
-  default: anthropic/claude-opus-5-5:high
+  default: anthropic/claude-opus-5-6:high
   slow: openai-codex/gpt-6.1-sol:xhigh
   plan: openai-codex/gpt-6.1-sol:high
   smol: workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1214:max
@@ -16,10 +16,10 @@ retry:
       - openai-codex/gpt-6.2-sol
       - workers-ai/@cf/zai-org/glm-5.3
     plan:
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
       - workers-ai/@cf/zai-org/glm-5.3
     slow:
-      - anthropic/claude-opus-5-5:xhigh
+      - anthropic/claude-opus-5-6:xhigh
       - workers-ai/@cf/zai-org/glm-5.3
 statusLine:
   preset: custom
@@ -154,3 +154,4 @@ security:
   enabled: true
 dev:
   autoqa: false
+

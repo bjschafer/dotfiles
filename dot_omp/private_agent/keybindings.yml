@@ -3,4 +3,5 @@ tui.input.submit:
   - shift+enter
   - ctrl+enter
   - cmd+enter
+  - alt+enter   # survives mosh (sends ESC CR); shift/ctrl+enter need kitty kbd protocol, which mosh drops
 tui.input.newLine: enter
