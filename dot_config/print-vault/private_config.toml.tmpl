@@ -1,0 +1,13 @@
+# Rendered from OpenBao by chezmoi (kv/dotfiles/print-vault); edit it there.
+{{- $s := (vault "kv/dotfiles/print-vault").data.data }}
+
+# Manyfold: Settings > API, scopes public, read, write and upload
+[manyfold]
+url = "https://manyfold.cmdcentral.xyz"
+client_id = {{ $s.manyfold_client_id | toJson }}
+client_secret = {{ $s.manyfold_client_secret | toJson }}
+
+# Bambuddy: Settings > API Keys, with Read Status and Manage Archives
+[bambuddy]
+url = "https://bambuddy.cmdcentral.xyz"
+api_key = {{ $s.bambuddy_api_key | toJson }}

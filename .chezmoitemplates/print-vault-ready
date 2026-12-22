@@ -1,0 +1,1 @@
+{{- output "sh" "-c" "\"$HOME/.local/bin/bao-dotfiles\" kv get kv/dotfiles/print-vault >/dev/null 2>&1 && echo ok || true" | trim -}}

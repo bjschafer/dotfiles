@@ -9,7 +9,7 @@ if ! command -v brew >/dev/null 2>&1; then
     exit 1
 fi
 
-pkgs=(zsh tmux neovim gnu-sed gawk gnu-getopt gnu-units bat ripgrep starship zoxide espanso jq)
+pkgs=(zsh tmux neovim gnu-sed gawk gnu-getopt gnu-units bat ripgrep starship zoxide espanso jq uv)
 # Any WezTerm build (e.g. wezterm@nightly) owns WezTerm.app; installing the
 # stable cask over it fails and would abort the whole apply.
 [ -d /Applications/WezTerm.app ] || pkgs+=(wezterm)

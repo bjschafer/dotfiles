@@ -33,6 +33,19 @@ Library/LaunchAgents/xyz.cmdcentral.bambuddy-slicer-ca.plist
 .local/bin/bambuddy-slicer-ca
 {{ end }}
 
+{{ if or (ne .chezmoi.os "darwin") .work (not .secrets) }}
+# Files the project behind every print in Manyfold; only set up on the Mac so far
+Library/LaunchAgents/xyz.cmdcentral.print-vault.plist
+.local/bin/print-vault
+.config/print-vault
+.config/print-vault/**
+{{ else if ne (includeTemplate "print-vault-ready" .) "ok" }}
+{{   warnf "can't read kv/dotfiles/print-vault from OpenBao; leaving print-vault's config and launch agent as-is" }}
+Library/LaunchAgents/xyz.cmdcentral.print-vault.plist
+.config/print-vault
+.config/print-vault/**
+{{ end }}
+
 # Saved window positions are per machine and include window titles
 .hammerspoon/layouts.json
 {{ if ne .chezmoi.os "darwin" }}
