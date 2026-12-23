@@ -39,3 +39,11 @@
     type = "git-repo"
     url = "git@github.com:bjschafer/tern-config.git"
 {{ end -}}
+
+{{ if and (eq .chezmoi.os "darwin") (not .work) .secrets -}}
+# Files the project behind every print in Manyfold. Also a working checkout;
+# run_onchange_after_51-print-vault installs it.
+["development/personal/print-vault"]
+    type = "git-repo"
+    url = "git@github.com:bjschafer/print-vault.git"
+{{ end -}}

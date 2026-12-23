@@ -1,18 +1,14 @@
+{{ $repo := joinPath .chezmoi.homeDir "development/personal/print-vault" -}}
 {{ if and (eq .chezmoi.os "darwin") (not .work) .secrets -}}
 {{ if eq (includeTemplate "print-vault-ready" .) "ok" -}}
 #!/bin/sh
-# (Re)load the launch agent that files the project behind every print. Re-runs
-# when the agent, the tool or its config changes.
+# Links print-vault in and (re)loads the launch agent that files the project
+# behind every print. Re-runs after a commit there or a config change.
 #
-# plist: {{ include "private_Library/LaunchAgents/xyz.cmdcentral.print-vault.plist.tmpl" | sha256sum }}
-# tool: {{ include "dot_local/bin/executable_print-vault" | sha256sum }}
+# print-vault: {{ output "sh" "-c" (printf "git -C %q rev-parse HEAD 2>/dev/null || echo absent" $repo) | trim }}
 # config: {{ includeTemplate "dot_config/print-vault/private_config.toml.tmpl" . | sha256sum }}
 set -eu
 
-label=xyz.cmdcentral.print-vault
-domain=gui/$(id -u)
-launchctl bootout "$domain/$label" 2>/dev/null || true
-launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$label.plist"
-echo "print-vault is running. Test it with: print-vault check"
+exec {{ joinPath $repo "install.sh" | quote }}
 {{ end -}}
 {{ end -}}
