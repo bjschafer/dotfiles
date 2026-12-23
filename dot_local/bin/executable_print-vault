@@ -8,7 +8,8 @@
 OrcaSlicer and Bambu Studio autosave the open project to the temp directory
 every 10 seconds, saved or not. When either one sends a print, this turns that
 autosave back into a normal .3mf, files it in Manyfold under the project's
-name, and links the print's Bambuddy archive to it.
+name, and links the print's Bambuddy archive to it. Calibration menu prints and
+anything matching `ignore` in the config are left out.
 
     print-vault run      watch for prints (the launch agent runs this)
     print-vault check    test the config, both APIs and file events
@@ -31,6 +32,7 @@ from the file in origin.txt, which is what the slicers' crash recovery does.
 """
 
 import base64
+import fnmatch
 import hashlib
 import html
 import json
@@ -80,6 +82,10 @@ class CaptureError(Exception):
     pass
 
 
+class Skipped(CaptureError):
+    """This print isn't worth filing."""
+
+
 def notify(text):
     if sys.platform == "darwin":
         script = "on run argv\ndisplay notification (item 1 of argv) with title \"Print Vault\"\nend run"
@@ -115,10 +121,13 @@ def origin_of(folder):
         return None
 
 
-def rebuild(folder):
-    """Return the project's files as {name: bytes}, or raise if any part is missing."""
-    with zipfile.ZipFile(folder / ".3mf") as z:
-        files = {n: z.read(n) for n in z.namelist()}
+def read_zip(path):
+    with zipfile.ZipFile(path) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+def rebuild(folder, files):
+    """Add the meshes the autosave keeps separately, or raise if any part is missing."""
     for part in sorted((folder / "3D/Objects").glob("*.model")):
         with zipfile.ZipFile(part) as z:
             for n in z.namelist():
@@ -149,39 +158,45 @@ def rebuild(folder):
     return files
 
 
-def read_project(folder):
+def read_project(folder, ignore):
     """The project as it stands: the autosave, else the untouched original."""
     for attempt in range(5):
         try:
-            if (folder / ".3mf").exists():
-                return rebuild(folder)
-            origin = origin_of(folder)
-            if origin is None:
-                raise CaptureError("nothing autosaved yet")
-            if origin.suffix.lower() != ".3mf":
-                raise CaptureError(f"original is not a project: {origin.name}")
-            with zipfile.ZipFile(origin) as z:
-                return {n: z.read(n) for n in z.namelist()}
+            autosaved = (folder / ".3mf").exists()
+            if autosaved:
+                files = read_zip(folder / ".3mf")
+            else:
+                origin = origin_of(folder)
+                if origin is None:
+                    raise CaptureError("nothing autosaved yet")
+                if origin.suffix.lower() != ".3mf":
+                    raise CaptureError(f"original is not a project: {origin.name}")
+                files = read_zip(origin)
+            # Before the rebuild: Orca's PA pattern renames its cube after saving
+            # the mesh, so that one never rebuilds.
+            if reason := skip_reason(folder, files, ignore):
+                raise Skipped(f"{project_name(folder, files)}: {reason}")
+            return rebuild(folder, files) if autosaved else files
         except (zipfile.BadZipFile, KeyError, EOFError):
             if attempt == 4:
                 raise
             time.sleep(0.5)  # caught mid-write
 
 
-def settle(folder):
+def settle(folder, ignore):
     """Read the project once the autosave has caught up with the slice."""
     sliced = max((p.stat().st_mtime for p in (folder / "Metadata").glob(".*.gcode")), default=0)
     autosave = folder / ".3mf"
     first = error = None
     try:
-        first = read_project(folder)  # in case the slicer closes while we wait
+        first = read_project(folder, ignore)  # in case the slicer closes while we wait
     except (CaptureError, OSError, zipfile.BadZipFile, KeyError) as e:
         error = e
     deadline = time.monotonic() + AUTOSAVE_WAIT
     while time.monotonic() < deadline and folder.is_dir():
         try:
             if autosave.stat().st_mtime >= sliced:
-                return read_project(folder)
+                return read_project(folder, ignore)
         except FileNotFoundError:
             pass
         time.sleep(0.5)
@@ -214,14 +229,8 @@ def filed_name(job):
     return f"{job['project']} - {sent:%Y-%m-%d %H%M%S} - {re.sub(r'[/:]', '-', job['printer'])}.3mf"
 
 
-def project_name(folder, files):
-    origin = origin_of(folder)
-    if origin is not None:
-        name = origin.name
-    else:
-        m = re.search(rb'<object id="\d+"[^>]*>\s*<metadata key="name" value="([^"]+)"', files.get("Metadata/model_settings.config", b""))
-        name = html.unescape(m[1].decode()) if m else "Untitled"
-    name = re.sub(r"(\.gcode)?\.(3mf|stl|step|stp|obj)$", "", name, flags=re.I)
+def clean_name(name):
+    name = re.sub(r"(\.gcode)?\.(3mf|stl|step|stp|obj|drc)$", "", name, flags=re.I)
     name = re.sub(r"\s*\(\d+\)$", "", name)  # "thing(1)": the same file downloaded twice
     name = FILED_NAME.sub("", name)  # reopened from Manyfold
     if "+" in name and " " not in name:  # MakerWorld downloads
@@ -229,9 +238,51 @@ def project_name(folder, files):
     return re.sub(r'[/\\:*?"<>|]', "-", name).strip() or "Untitled"
 
 
-def capture(folder, sent_via, sent_sha256=None):
+OBJECT_NAME = re.compile(rb'<object id="\d+"[^>]*>\s*<metadata key="name" value="([^"]+)"')
+
+
+def object_names(files):
+    found = OBJECT_NAME.findall(files.get("Metadata/model_settings.config", b""))
+    return [clean_name(html.unescape(n.decode())) for n in found]
+
+
+def project_name(folder, files):
+    origin = origin_of(folder)
+    if origin is not None:
+        return clean_name(origin.name)
+    return next(iter(object_names(files)), "Untitled")
+
+
+# What the slicers' Calibration menus put on the plate, from resources/calib.
+CALIBRATION = re.compile(
+    r"flowrate_m?\d+(\.\d+)?|pa_pattern_\d+_\d+|pressure_advance_test|tower_with_seam|temperature_tower"
+    r"|retraction_tower|ringing_tower|fast_tower_test|SCV-V2|SpeedTestStructure|volumetric_speed_test( v\d+)?|vfa", re.I)
+
+
+def skip_reason(folder, files, ignore):
+    """Why this print isn't worth filing, or None if it is."""
+    objects = object_names(files)
+    if objects and all(CALIBRATION.fullmatch(n) for n in objects):
+        return "calibration print"
+    origin = origin_of(folder)
+    if origin is not None and origin.suffix.lower() == ".3mf":
+        names = [project_name(folder, files)]
+    else:
+        # Never saved, so its name is only the first object's. Something worth
+        # keeping may be on the plate too.
+        names = objects
+    if names and all(any(fnmatch.fnmatchcase(n.casefold(), p.casefold()) for p in ignore) for n in names):
+        return "on the ignore list"
+    return None
+
+
+def capture(folder, sent_via, sent_sha256=None, ignore=()):
     now = datetime.now().astimezone()
-    files = settle(folder)
+    try:
+        files = settle(folder, ignore)
+    except Skipped as e:
+        log.info("skipped %s", e)
+        return
     settings = json.loads(files["Metadata/project_settings.config"])
     job = {
         "project": project_name(folder, files),
@@ -467,7 +518,8 @@ def sha256_when_written(path):
 
 
 class Watcher(FileSystemEventHandler):
-    def __init__(self):
+    def __init__(self, ignore):
+        self.ignore = ignore
         self.lock = threading.Lock()
         self.busy = set()
         self.done = {}
@@ -511,19 +563,21 @@ class Watcher(FileSystemEventHandler):
         if self.done.get(p) == version:
             return
         self.done[p] = version
-        capture(path.parent.parent, "bambu", digest)
+        capture(path.parent.parent, "bambu", digest, self.ignore)
 
     def klipper(self, p):
         if p in self.done:  # its own rename and delete
             return
         self.done[p] = True
-        capture(newest_slice(), "klipper")
+        capture(newest_slice(), "klipper", ignore=self.ignore)
 
 
 def load_config():
     cfg = tomllib.loads(CONFIG.read_text())
     for key in ("url", "client_id", "client_secret"):
         cfg["manyfold"][key]
+    if not isinstance(cfg.setdefault("ignore", []), list):
+        raise ValueError("ignore has to be a list")  # a bare "*x*" would match every print
     return cfg
 
 
@@ -536,8 +590,9 @@ def observe(handler):
 
 def run():
     JOBS.mkdir(parents=True, exist_ok=True)
-    filer = Filer(load_config())
-    observer = observe(Watcher())
+    cfg = load_config()
+    filer = Filer(cfg)
+    observer = observe(Watcher(cfg["ignore"]))
     log.info("watching %s", TMP)
     while observer.is_alive():
         filer.run_once()

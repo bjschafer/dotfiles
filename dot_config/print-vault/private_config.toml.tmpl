@@ -1,5 +1,10 @@
-# Rendered from OpenBao by chezmoi (kv/dotfiles/print-vault); edit it there.
+# Rendered by chezmoi. The secrets come from OpenBao (kv/dotfiles/print-vault).
 {{- $s := (vault "kv/dotfiles/print-vault").data.data }}
+
+# Prints to leave out, by name. * matches anything, and case doesn't matter.
+# A saved project goes by its filename; an unsaved one is left out only if every
+# object on it matches. Calibration menu prints are always left out.
+ignore = ["*calib*", "*benchy*", "*xyz*cube*", "*voron*cube*"]
 
 # Manyfold: Settings > API, scopes public, read, write and upload
 [manyfold]
