@@ -319,6 +319,8 @@ cask "rustrover"
 cask "signal"
 # Video game digital distribution service
 cask "steam"
+# Terminal emulator
+cask "stencil-tern"
 # Messaging app with a focus on speed and security
 cask "telegram"
 # Music streaming service with high fidelity sound and hi-def video quality

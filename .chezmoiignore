@@ -74,6 +74,10 @@ Library/Application Support/herdr-auto-title/**
 .config/herdr-app/**
 .config/herdr-space-folders.json
 
+# Tern config is linked in from the tern-config repo. The rest is app state.
+Library/Application Support/Tern/**
+.config/tern/**
+
 # --- Claude Code: machine state, caches, secrets. Never sync. ---
 
 # Global account/runtime state (machineID, anonymousId, oauth profile,

@@ -1,0 +1,12 @@
+{{ $repo := joinPath .chezmoi.homeDir "development/personal/tern-config" -}}
+{{ if and (not .work) (lookPath "tern") -}}
+#!/bin/sh
+# Links tern-config's plugins and config into Tern, and re-links after each
+# commit to pick up added files. --force copies aside any settings Tern wrote
+# before the links existed.
+#
+# tern-config: {{ output "sh" "-c" (printf "git -C %q rev-parse HEAD 2>/dev/null || echo absent" $repo) | trim }}
+set -eu
+
+exec {{ joinPath $repo "install.sh" | quote }} --force
+{{ end -}}

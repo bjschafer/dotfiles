@@ -31,3 +31,11 @@
     type = "git-repo"
     url = "git@github.com:bjschafer/herdr-config.git"
 {{ end -}}
+
+{{ if and (not .work) (lookPath "tern") -}}
+# Tern plugins and config, cloned once like herdr-config;
+# run_onchange_after_62-tern links it in.
+["development/personal/tern-config"]
+    type = "git-repo"
+    url = "git@github.com:bjschafer/tern-config.git"
+{{ end -}}
